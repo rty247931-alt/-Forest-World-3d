@@ -5,7 +5,7 @@ var sun: DirectionalLight3D
 var time_of_day := 0.28
 var deer_nodes: Array[Node3D] = []
 var deer_directions: Array[float] = []
-var deer_legs: Array[Array] = []
+var deer_legs: Array = []
 var ambient_player: AudioStreamPlayer
 
 func _ready() -> void:
@@ -373,10 +373,17 @@ func _build_ambient_audio() -> void:
 	var samples := PackedByteArray()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9124
-	for i in range(22050):
-		var wave := sin(float(i) * TAU * 0.18 / 22050.0) * 0.035
-		var noise := rng.randf_range(-0.018, 0.018)
-		samples.append(clampi(int(128.0 + (wave + noise) * 127.0), 0, 255))
+	for i in range(44100):
+		var t := float(i) / float(stream.mix_rate)
+		var wind := sin(TAU * t * 0.22) * 0.025 + sin(TAU * t * 0.41) * 0.012
+		var chirp_time := fposmod(t, 1.15)
+		var chirp_envelope := exp(-chirp_time * 10.0) if chirp_time < 0.20 else 0.0
+		var chirp := sin(TAU * (1650.0 * chirp_time + 1750.0 * chirp_time * chirp_time)) * chirp_envelope * 0.075
+		var second_time := chirp_time - 0.29
+		var second_envelope := exp(-second_time * 13.0) if second_time > 0.0 and second_time < 0.12 else 0.0
+		var second_chirp := sin(TAU * (2150.0 * second_time + 1200.0 * second_time * second_time)) * second_envelope * 0.045
+		var noise := rng.randf_range(-0.012, 0.012)
+		samples.append(clampi(int(128.0 + (wind + chirp + second_chirp + noise) * 127.0), 0, 255))
 	stream.data = samples
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_end = samples.size()
