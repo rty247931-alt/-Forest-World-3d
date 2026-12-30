@@ -5,6 +5,7 @@ var sun: DirectionalLight3D
 var time_of_day := 0.28
 var deer_nodes: Array[Node3D] = []
 var deer_directions: Array[float] = []
+var deer_legs: Array[Array] = []
 var ambient_player: AudioStreamPlayer
 
 func _ready() -> void:
@@ -230,11 +231,13 @@ func _build_wildlife() -> void:
 		body.rotation_degrees.z = 90
 		body.material_override = coat
 		deer.add_child(body)
+		var leg_group: Array[Node3D] = []
 		for side in [-1.0, 1.0]:
 			for front in [-1.0, 1.0]:
 				var leg_pivot := Node3D.new()
 				leg_pivot.position = Vector3(side * 0.23, -0.35, front * 0.36)
 				deer.add_child(leg_pivot)
+				leg_group.append(leg_pivot)
 				var leg := MeshInstance3D.new()
 				var leg_mesh := CylinderMesh.new()
 				leg_mesh.top_radius = 0.055
@@ -262,6 +265,7 @@ func _build_wildlife() -> void:
 		deer.add_child(head)
 		deer_nodes.append(deer)
 		deer_directions.append(rng.randf_range(-PI, PI))
+		deer_legs.append(leg_group)
 
 func _build_player() -> void:
 	var player := CharacterBody3D.new()
@@ -389,7 +393,13 @@ func _process(delta: float) -> void:
 		if int(Time.get_ticks_msec() / 5000.0) % 2 == 0:
 			deer_directions[i] += sin(phase * 0.3) * delta * 0.18
 		var move_dir := Vector3(sin(deer_directions[i]), 0.0, cos(deer_directions[i]))
-		deer.position += move_dir * delta * (0.45 + 0.25 * sin(phase))
+		var deer_speed := 0.45 + 0.25 * sin(phase)
+		deer.position += move_dir * delta * deer_speed
+		deer.position.x = clampf(deer.position.x, -100.0, 100.0)
+		deer.position.z = clampf(deer.position.z, -100.0, 100.0)
+		for leg_index in range(deer_legs[i].size()):
+			var leg_pivot: Node3D = deer_legs[i][leg_index]
+			leg_pivot.rotation.x = sin(phase * 5.0 + float(leg_index % 2) * PI) * 0.42 * minf(deer_speed / 0.7, 1.0)
 		deer.position.y = _height(deer.position.x, deer.position.z) + 0.8
 		deer.rotation.y = deer_directions[i]
 	time_of_day = fposmod(time_of_day + delta * 0.002,1.0)

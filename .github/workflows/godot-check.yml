@@ -14,9 +14,9 @@ jobs:
       - name: Setup Godot 4.7
         uses: chickensoft-games/setup-godot@v2
         with:
-          version: 4.7-stable
+          version: 4.7.2-stable
           use-dotnet: false
       - name: Import project
         run: godot --headless --editor --path . --quit
       - name: Run main scene headlessly
-        run: timeout 25s godot --headless --path . --quit-after 600
+        run: timeout 45s godot --headless --path . --quit-after 900
