@@ -3,6 +3,9 @@ extends Node3D
 const PLAYER_SCRIPT = preload("res://scripts/player.gd")
 var sun: DirectionalLight3D
 var time_of_day := 0.28
+var deer_nodes: Array[Node3D] = []
+var deer_directions: Array[float] = []
+var ambient_player: AudioStreamPlayer
 
 func _ready() -> void:
 	_build_environment()
@@ -13,6 +16,8 @@ func _ready() -> void:
 	_build_cave()
 	_build_wildlife()
 	_build_player()
+	_build_mobile_controls()
+	_build_ambient_audio()
 
 func _mat(color: Color, roughness := 0.9) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -211,11 +216,12 @@ func _build_wildlife() -> void:
 	rng.seed = 711
 	for i in range(8):
 		var deer := Node3D.new()
-		var x := rng.randf_range(-88,88)
-		var z := rng.randf_range(-88,88)
-		deer.position = Vector3(x,_height(x,z)+0.8,z)
+		deer.name = "WanderingDeer_%02d" % i
+		var x := rng.randf_range(-88, 88)
+		var z := rng.randf_range(-88, 88)
+		deer.position = Vector3(x, _height(x, z) + 0.8, z)
 		add_child(deer)
-		var coat := _mat(Color(0.48,0.29,0.14))
+		var coat := _mat(Color(0.48, 0.29, 0.14))
 		var body := MeshInstance3D.new()
 		var body_mesh := CapsuleMesh.new()
 		body_mesh.radius = 0.42
@@ -224,56 +230,168 @@ func _build_wildlife() -> void:
 		body.rotation_degrees.z = 90
 		body.material_override = coat
 		deer.add_child(body)
-		for side in [-1.0,1.0]:
-			var leg := MeshInstance3D.new()
-			var leg_mesh := CylinderMesh.new()
-			leg_mesh.top_radius = 0.07
-			leg_mesh.bottom_radius = 0.09
-			leg_mesh.height = 0.9
-			leg.mesh = leg_mesh
-			leg.position = Vector3(side*0.23,-0.55,0)
-			leg.material_override = coat
-			deer.add_child(leg)
+		for side in [-1.0, 1.0]:
+			for front in [-1.0, 1.0]:
+				var leg_pivot := Node3D.new()
+				leg_pivot.position = Vector3(side * 0.23, -0.35, front * 0.36)
+				deer.add_child(leg_pivot)
+				var leg := MeshInstance3D.new()
+				var leg_mesh := CylinderMesh.new()
+				leg_mesh.top_radius = 0.055
+				leg_mesh.bottom_radius = 0.075
+				leg_mesh.height = 0.75
+				leg.mesh = leg_mesh
+				leg.position.y = -0.35
+				leg.material_override = coat
+				leg_pivot.add_child(leg)
+		var neck := MeshInstance3D.new()
+		var neck_mesh := CapsuleMesh.new()
+		neck_mesh.radius = 0.16
+		neck_mesh.height = 0.72
+		neck.mesh = neck_mesh
+		neck.position = Vector3(0, 0.34, -0.58)
+		neck.rotation_degrees.x = -28
+		neck.material_override = coat
+		deer.add_child(neck)
 		var head := MeshInstance3D.new()
 		var head_mesh := SphereMesh.new()
-		head_mesh.radius = 0.25
+		head_mesh.radius = 0.23
 		head.mesh = head_mesh
-		head.position = Vector3(0.0,0.45,-0.72)
+		head.position = Vector3(0, 0.63, -0.82)
 		head.material_override = coat
 		deer.add_child(head)
+		deer_nodes.append(deer)
+		deer_directions.append(rng.randf_range(-PI, PI))
 
 func _build_player() -> void:
 	var player := CharacterBody3D.new()
 	player.name = "Player"
-	player.position = Vector3(0,8,0)
+	player.position = Vector3(0, 12, 0)
 	player.set_script(PLAYER_SCRIPT)
 	var collision := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.48
-	capsule.height = 1.9
+	capsule.radius = 0.42
+	capsule.height = 1.8
 	collision.shape = capsule
-	collision.position.y = 0.95
+	collision.position.y = 0.9
 	player.add_child(collision)
-	var visual := MeshInstance3D.new()
-	var mesh := CapsuleMesh.new()
-	mesh.radius = 0.45
-	mesh.height = 1.8
-	visual.mesh = mesh
-	visual.position.y = 0.95
-	visual.material_override = _mat(Color(0.72,0.58,0.36))
-	player.add_child(visual)
+	var visual_root := Node3D.new()
+	visual_root.name = "VisualRoot"
+	player.add_child(visual_root)
+	var skin := _mat(Color(0.72, 0.48, 0.30))
+	var cloth := _mat(Color(0.12, 0.24, 0.19))
+	var dark := _mat(Color(0.12, 0.09, 0.07))
+	var torso := MeshInstance3D.new()
+	var torso_mesh := CapsuleMesh.new()
+	torso_mesh.radius = 0.34
+	torso_mesh.height = 1.05
+	torso.mesh = torso_mesh
+	torso.position.y = 1.12
+	torso.material_override = cloth
+	visual_root.add_child(torso)
+	var head := MeshInstance3D.new()
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.23
+	head.mesh = head_mesh
+	head.position = Vector3(0, 1.88, 0)
+	head.material_override = skin
+	visual_root.add_child(head)
+	for side in [-1.0, 1.0]:
+		var arm_pivot := Node3D.new()
+		arm_pivot.name = "LeftArm" if side < 0 else "RightArm"
+		arm_pivot.position = Vector3(side * 0.42, 1.48, 0)
+		visual_root.add_child(arm_pivot)
+		var arm := MeshInstance3D.new()
+		var arm_mesh := CapsuleMesh.new()
+		arm_mesh.radius = 0.12
+		arm_mesh.height = 0.72
+		arm.mesh = arm_mesh
+		arm.position.y = -0.34
+		arm.material_override = skin
+		arm_pivot.add_child(arm)
+		var leg_pivot := Node3D.new()
+		leg_pivot.name = "LeftLeg" if side < 0 else "RightLeg"
+		leg_pivot.position = Vector3(side * 0.17, 0.68, 0)
+		visual_root.add_child(leg_pivot)
+		var leg := MeshInstance3D.new()
+		var leg_mesh := CapsuleMesh.new()
+		leg_mesh.radius = 0.14
+		leg_mesh.height = 0.78
+		leg.mesh = leg_mesh
+		leg.position.y = -0.35
+		leg.material_override = dark
+		leg_pivot.add_child(leg)
 	var pivot := Node3D.new()
 	pivot.name = "Pivot"
-	pivot.position.y = 1.5
+	pivot.position.y = 1.55
 	player.add_child(pivot)
 	var camera := Camera3D.new()
-	camera.position = Vector3(0,2.3,6.5)
-	camera.rotation_degrees.x = -12
+	camera.position = Vector3(0, 2.1, 6.2)
+	camera.rotation_degrees.x = -14
 	camera.current = true
 	pivot.add_child(camera)
 	add_child(player)
 
+func _build_mobile_controls() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "TouchControls"
+	add_child(layer)
+	var viewport_size := get_viewport().get_visible_rect().size
+	var actions := [
+		["move_forward", Vector2(105, -142)],
+		["move_back", Vector2(105, -42)],
+		["move_left", Vector2(55, -92)],
+		["move_right", Vector2(155, -92)],
+		["jump", Vector2(-105, -100)]
+	]
+	for item in actions:
+		var touch := TouchScreenButton.new()
+		touch.action = item[0]
+		touch.position = Vector2(30, viewport_size.y - 30) + item[1]
+		var circle := CircleShape2D.new()
+		circle.radius = 29.0 if item[0] != "jump" else 35.0
+		touch.shape = circle
+		touch.visibility_mode = TouchScreenButton.VISIBILITY_TOUCHSCREEN_ONLY
+		layer.add_child(touch)
+		var hint := Label.new()
+		hint.text = "↑" if item[0] == "move_forward" else "↓" if item[0] == "move_back" else "←" if item[0] == "move_left" else "→" if item[0] == "move_right" else "قفز"
+		hint.position = touch.position - Vector2(18, 15)
+		hint.add_theme_font_size_override("font_size", 22)
+		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hint.visible = DisplayServer.is_touchscreen_available()
+		layer.add_child(hint)
+
+func _build_ambient_audio() -> void:
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_8_BITS
+	stream.mix_rate = 22050
+	stream.stereo = false
+	var samples := PackedByteArray()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9124
+	for i in range(22050):
+		var wave := sin(float(i) * TAU * 0.18 / 22050.0) * 0.035
+		var noise := rng.randf_range(-0.018, 0.018)
+		samples.append(clampi(int(128.0 + (wave + noise) * 127.0), 0, 255))
+	stream.data = samples
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = samples.size()
+	ambient_player = AudioStreamPlayer.new()
+	ambient_player.stream = stream
+	ambient_player.volume_db = -25.0
+	add_child(ambient_player)
+	ambient_player.play()
+
 func _process(delta: float) -> void:
+	for i in range(deer_nodes.size()):
+		var deer := deer_nodes[i]
+		var phase := float(i) * 1.7 + Time.get_ticks_msec() * 0.001
+		if int(Time.get_ticks_msec() / 5000.0) % 2 == 0:
+			deer_directions[i] += sin(phase * 0.3) * delta * 0.18
+		var move_dir := Vector3(sin(deer_directions[i]), 0.0, cos(deer_directions[i]))
+		deer.position += move_dir * delta * (0.45 + 0.25 * sin(phase))
+		deer.position.y = _height(deer.position.x, deer.position.z) + 0.8
+		deer.rotation.y = deer_directions[i]
 	time_of_day = fposmod(time_of_day + delta * 0.002,1.0)
 	sun.rotation_degrees.x = -80.0 + time_of_day * 360.0
 	sun.light_energy = 0.25 + maxf(0.0,sin(time_of_day*TAU))*1.2
